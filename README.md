@@ -56,8 +56,8 @@ The program does **not** redistribute `AsusWinIO64.dll` or any ASUS binaries. It
 Requirements: Windows, PowerShell, .NET Framework 4.x.
 
 ```powershell
-git clone https://github.com/xue-yuntian/gpu-fan-controller.git
-cd gpu-fan-controller
+git clone https://github.com/xue-yuntian/FanController.git
+cd FanController
 .\build.ps1
 ```
 
@@ -73,7 +73,7 @@ The build output (`dist/`) is generated and is intentionally ignored by Git.
 
 ## Install
 
-Use a prebuilt package from the [GitHub Releases](https://github.com/xue-yuntian/gpu-fan-controller/releases) page, or build from source and use the `dist/` folder.
+Use a prebuilt package from the [GitHub Releases](https://github.com/xue-yuntian/FanController/releases) page, or build from source and use the `dist/` folder.
 
 ```powershell
 .\build.ps1
@@ -227,7 +227,7 @@ Additional modes such as `--io-test` and `--watchdog` exist for diagnostics and 
 ## Project layout
 
 ```text
-gpu-fan-controller/
+FanController/
 ├─ build.ps1                     Build both executables into dist/
 ├─ config/
 │  └─ fan-curves.example.ini     Example configuration

@@ -1,4 +1,4 @@
-GPU Fan Controller - quick start
+Fan Controller - quick start
 ================================
 
 1. Extract this folder to a permanent location, for example:

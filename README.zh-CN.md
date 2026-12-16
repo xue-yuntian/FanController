@@ -1,4 +1,4 @@
-# GPU Fan Controller
+# Fan Controller
 
 <img src="assets/fan.png" width="96" align="right" alt="风扇图标">
 
@@ -56,8 +56,8 @@
 要求：Windows、PowerShell、.NET Framework 4.x。
 
 ```powershell
-git clone https://github.com/xue-yuntian/gpu-fan-controller.git
-cd gpu-fan-controller
+git clone https://github.com/xue-yuntian/FanController.git
+cd FanController
 .\build.ps1
 ```
 
@@ -73,7 +73,7 @@ cd gpu-fan-controller
 
 ## 安装
 
-使用 [GitHub Releases](https://github.com/xue-yuntian/gpu-fan-controller/releases) 里的预编译包，或者自己编译后使用 `dist/`。
+使用 [GitHub Releases](https://github.com/xue-yuntian/FanController/releases) 里的预编译包，或者自己编译后使用 `dist/`。
 
 ```powershell
 .\build.ps1
@@ -227,7 +227,7 @@ GpuFanController.exe --help             显示用法
 ## 项目结构
 
 ```text
-gpu-fan-controller/
+FanController/
 ├─ build.ps1                     编译两个 exe 到 dist/
 ├─ config/
 │  └─ fan-curves.example.ini     配置示例

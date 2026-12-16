@@ -56,7 +56,7 @@
 要求：Windows、PowerShell、.NET Framework 4.x。
 
 ```powershell
-git clone <your-repository-url>
+git clone https://github.com/xue-yuntian/gpu-fan-controller.git
 cd gpu-fan-controller
 .\build.ps1
 ```

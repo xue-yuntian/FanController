@@ -56,7 +56,7 @@ The program does **not** redistribute `AsusWinIO64.dll` or any ASUS binaries. It
 Requirements: Windows, PowerShell, .NET Framework 4.x.
 
 ```powershell
-git clone <your-repository-url>
+git clone https://github.com/xue-yuntian/gpu-fan-controller.git
 cd gpu-fan-controller
 .\build.ps1
 ```

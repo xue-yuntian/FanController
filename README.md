@@ -1,4 +1,4 @@
-# GPU Fan Controller
+# Fan Controller
 
 <img src="assets/fan.png" width="96" align="right" alt="Fan icon">
 

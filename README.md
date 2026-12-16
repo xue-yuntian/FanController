@@ -99,7 +99,7 @@ Logs are written under `data/`: `install-log.txt`, `controller.log`, `watchdog.l
 ## Using the tray editor
 
 - Left-click the fan icon to open **风扇曲线设置** (Fan Curve Settings). Right-click for the menu and current status.
-- Use the **CPU 风扇** / **GPU 风扇** tabs. Drag the circular points, or select a point and use the numeric temperature/duty fields. `+ 添加点` and `删除选中点` add/remove points (2–32 points per curve).
+- Use the **CPU 风扇** / **GPU 风扇** tabs. Click directly on the curve to insert a point at that temperature (the point starts on the current curve; drag it afterward to shape it). Drag existing points, or select one and use the numeric temperature/duty fields. `删除选中点` removes the selected point (2–32 points per curve).
 - The safety row controls minimum duty, maximum upward/downward change per second, and the CPU/GPU full-speed temperatures.
 - Click **应用（立即生效）** (Apply). The controller hot-reloads the new file in about one second; **you do not stop the controller**.
 - The config is validated before it is written. If validation fails, nothing is applied and the old curves remain active.

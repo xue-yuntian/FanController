@@ -577,16 +577,6 @@ namespace FanTrayUI
                 PushSelectedBoxValues();
             };
 
-            Button addButton = new Button();
-            addButton.AutoSize = true;
-            addButton.Text = "+ 添加点";
-            addButton.Click += delegate
-            {
-                string message;
-                if (!_canvas.AddPoint(out message) && !string.IsNullOrEmpty(message))
-                    MessageBox.Show(message, "风扇曲线", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            };
-
             _deleteButton = new Button();
             _deleteButton.AutoSize = true;
             _deleteButton.Text = "删除选中点";
@@ -599,7 +589,7 @@ namespace FanTrayUI
             };
 
             Label titleLabel = new Label();
-            titleLabel.Text = title + "（拖动节点；0% = 允许停转；右端满速温度强制 100%）";
+            titleLabel.Text = title + "（点击曲线添加节点；拖动调整；0% = 允许停转；右端满速温度强制 100%）";
             titleLabel.Dock = DockStyle.Fill;
             titleLabel.TextAlign = ContentAlignment.MiddleLeft;
             titleLabel.Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
@@ -634,7 +624,6 @@ namespace FanTrayUI
             bottom.Controls.Add(dutyLabel);
             bottom.Controls.Add(_dutyBox);
             bottom.Controls.Add(suffix);
-            bottom.Controls.Add(addButton);
             bottom.Controls.Add(_deleteButton);
 
             root.Controls.Add(titleLabel, 0, 0);
@@ -950,8 +939,27 @@ namespace FanTrayUI
             if (e.Button != MouseButtons.Left)
                 return;
             int index = FindNearestPoint(e.X, e.Y);
-            _selected = index;
-            _dragging = index >= 0;
+            if (index >= 0)
+            {
+                _selected = index;
+                _dragging = true;
+                Invalidate();
+                OnSelectionChanged();
+                return;
+            }
+            string message;
+            if (TryAddPointAtCurve(e.X, e.Y, out message))
+            {
+                _dragging = true;
+                return;
+            }
+            if (!string.IsNullOrEmpty(message))
+            {
+                MessageBox.Show(message, "风扇曲线", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            _selected = -1;
+            _dragging = false;
             Invalidate();
             OnSelectionChanged();
         }
@@ -1045,57 +1053,71 @@ namespace FanTrayUI
             return best;
         }
 
-        public bool AddPoint(out string message)
+        private bool TryAddPointAtCurve(int mouseX, int mouseY, out string message)
         {
             message = null;
-            if (_curve == null)
+            if (_curve == null || _curve.Points.Count < 2)
                 return false;
+            Rectangle plot = PlotRectangle();
+            if (!plot.Contains(mouseX, mouseY))
+                return false;
+            double range = _xMax - _xMin;
+            if (range < 0.001)
+                return false;
+            double rawTemp = _xMin + (mouseX - plot.Left) * range / plot.Width;
+            if (rawTemp < _xMin) rawTemp = _xMin;
+            if (rawTemp > _xMax) rawTemp = _xMax;
+
+            double curveDuty = EvaluateCurve(rawTemp);
+            PointF curvePoint = DataToPixel(rawTemp, curveDuty, plot);
+            if (Math.Abs(curvePoint.Y - mouseY) > 14.0)
+                return false;
+
+            int minTemp = (int)Math.Ceiling(_xMin);
+            int maxTemp = (int)Math.Floor(_xMax);
+            int newTemp = (int)Math.Round(rawTemp);
+            if (newTemp < minTemp) newTemp = minTemp;
+            if (newTemp > maxTemp) newTemp = maxTemp;
+
             if (_curve.Points.Count >= 32)
             {
                 message = "最多只能有 32 个点。";
                 return false;
             }
-            if (_curve.Points.Count < 2)
-                return false;
-            int bestGapIndex = -1;
-            int bestTemp = 0;
-            double bestGap = 0;
-            for (int i = 0; i < _curve.Points.Count - 1; i++)
+
+            int nearest = -1;
+            double nearestDistance = double.MaxValue;
+            for (int i = 0; i < _curve.Points.Count; i++)
             {
-                FanCurvePoint left = _curve.Points[i];
-                FanCurvePoint right = _curve.Points[i + 1];
-                double gap = right.Temperature - left.Temperature;
-                if (gap < 2)
-                    continue;
-                int temp = (int)Math.Round((left.Temperature + right.Temperature) / 2.0);
-                if (temp <= left.Temperature) temp = (int)Math.Ceiling(left.Temperature) + 1;
-                if (temp >= right.Temperature) temp = (int)Math.Floor(right.Temperature) - 1;
-                if (temp <= left.Temperature || temp >= right.Temperature)
-                    continue;
-                if (temp < (int)Math.Ceiling(_xMin) || temp > (int)Math.Floor(_xMax))
-                    continue;
-                if (gap > bestGap)
+                double distance = Math.Abs(_curve.Points[i].Temperature - newTemp);
+                if (distance < nearestDistance)
                 {
-                    bestGap = gap;
-                    bestGapIndex = i;
-                    bestTemp = temp;
+                    nearestDistance = distance;
+                    nearest = i;
                 }
             }
-            if (bestGapIndex < 0)
+            if (nearest >= 0 && nearestDistance <= 1.0)
             {
-                message = "当前显示范围内没有足够空间添加新点。";
-                return false;
+                _selected = nearest;
+                Invalidate();
+                OnSelectionChanged();
+                return true;
             }
-            FanCurvePoint a = _curve.Points[bestGapIndex];
-            FanCurvePoint b = _curve.Points[bestGapIndex + 1];
-            int newTemp = bestTemp;
-            double ratio = (newTemp - a.Temperature) / (b.Temperature - a.Temperature);
-            int duty = (int)Math.Round(a.DutyPercent + ratio * (b.DutyPercent - a.DutyPercent));
+
+            int newDuty = (int)Math.Round(EvaluateCurve(newTemp));
+            if (newDuty < 0) newDuty = 0;
+            if (newDuty > 100) newDuty = 100;
+            int insertIndex = 0;
+            while (insertIndex < _curve.Points.Count &&
+                   _curve.Points[insertIndex].Temperature < newTemp)
+            {
+                insertIndex++;
+            }
             FanCurvePoint point = new FanCurvePoint();
             point.Temperature = newTemp;
-            point.DutyPercent = duty;
-            _curve.Points.Insert(bestGapIndex + 1, point);
-            _selected = bestGapIndex + 1;
+            point.DutyPercent = newDuty;
+            _curve.Points.Insert(insertIndex, point);
+            _selected = insertIndex;
             Invalidate();
             OnSelectionChanged();
             return true;

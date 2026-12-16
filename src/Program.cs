@@ -914,7 +914,7 @@ namespace GpuFanController
                         Say("  Minimum duty: " + config.MinPercent + "%. Downward step: " +
                             config.DownStepPercent + "%/s.");
                     }
-                    Say("Current temperatures: CPU " + cpuTemp.ToString("0.0", CultureInfo.InvariantCulture) +
+                    Say("Current temperatures: CPU " + cpuTemp.ToString("0", CultureInfo.InvariantCulture) +
                         " C, GPU " + gpuTemp + " C.");
                     Say();
 
@@ -1141,7 +1141,7 @@ namespace GpuFanController
                             CultureInfo.InvariantCulture,
                             "[{0}] CPU {1} C -> {2}% | GPU {3} C -> {4}% | CPU fan {5} RPM | GPU fan {6} RPM{7}",
                             DateTime.Now.ToString("HH:mm:ss"),
-                            cpuOk ? cpuTemp.ToString("0.0", CultureInfo.InvariantCulture) : "n/a",
+                            cpuOk ? cpuTemp.ToString("0", CultureInfo.InvariantCulture) : "n/a",
                             currentCpuPercent,
                             gpuOk ? gpuTemp.ToString(CultureInfo.InvariantCulture) : "n/a",
                             currentGpuPercent, cpuFanRpm, gpuFanRpm,
@@ -1153,7 +1153,7 @@ namespace GpuFanController
                                 CultureInfo.InvariantCulture,
                                 "{0} cpu_temp_c={1} gpu_temp_c={2} cpu_duty_percent={3} gpu_duty_percent={4} cpu_fan_rpm={5} gpu_fan_rpm={6} emergency={7}",
                                 DateTime.Now.ToString("o"),
-                                cpuOk ? cpuTemp.ToString("0.0", CultureInfo.InvariantCulture) : "n/a",
+                                cpuOk ? cpuTemp.ToString("0", CultureInfo.InvariantCulture) : "n/a",
                                 gpuOk ? gpuTemp.ToString(CultureInfo.InvariantCulture) : "n/a",
                                 currentCpuPercent, currentGpuPercent, cpuFanRpm, gpuFanRpm, emergency));
                         }
@@ -1269,7 +1269,7 @@ namespace GpuFanController
                     CultureInfo.InvariantCulture,
                     "{0},{1},{2},{3},{4},{5},{6},{7}",
                     DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
-                    cpuTemp.ToString("0.0", CultureInfo.InvariantCulture), gpuTemp, cpuPercent, gpuPercent,
+                    cpuTemp.ToString("0", CultureInfo.InvariantCulture), gpuTemp, cpuPercent, gpuPercent,
                     cpuFanRpm, gpuFanRpm, note);
                 File.AppendAllText(_csvPath, line + Environment.NewLine);
             }

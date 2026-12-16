@@ -17,7 +17,7 @@ It takes over the ASUS embedded-controller (EC) fan interface, drives both fans 
 
 ## Why this exists
 
-On the FX608LM, the GPU fan tachometer reports 0 RPM even while the fan is spinning. This is a model-wide issue: replacing the fan or motherboard did not fix it, and ASUS's own fan diagnostic returned `HW_FAN_07`. Existing fan utilities therefore could not verify or close the loop on GPU fan speed.
+On the FX608LM, the GPU fan tachometer reports 0 RPM even while the fan is spinning. Online reports indicate this is a model-wide issue. Conventional fixes have not resolved it, and ASUS's own fan diagnostic returns `HW_FAN_07`. Existing fan utilities therefore could not verify or close the loop on GPU fan speed.
 
 This controller works around that by driving the EC's PWM duty directly. Because the ASUS fan-test interface switches the whole EC into manual mode, taking over only the GPU fan also stops CPU fan control. The controller therefore controls **both** fans together.
 
@@ -27,7 +27,7 @@ This controller works around that by driving the EC's PWM duty directly. Because
 
 Other **ASUS** models *may* work if they expose the same `AsusWinIO64.dll` fan interface and two-fan EC layout, but this project has only been tested on the FX608LM. Treat other ASUS models as experimental.
 
-The curve logic, tray editor, watchdog, and configuration parser are portable; only the hardware-access layer in `src/Program.cs` is ASUS-specific. The tray window, tray title, and startup shortcut use neutral names such as "Fan Curve Settings" / "Fan Controller"; ASUS appears only in compatibility, dependency, and disclaimer text.
+The curve logic, tray editor, watchdog, and configuration parser are portable; only the hardware-access layer in `src/Program.cs` is ASUS-specific.
 
 ## Requirements
 
@@ -191,7 +191,6 @@ The controller runs a roughly one-second control loop. Target duties come from t
 ## Known limitations
 
 - Only tested on the ASUS TUF FX608LM. Other ASUS models are untested. **Other brands are not supported.**
-- GPU fan speed cannot be read on this model; the GPU duty is open-loop. There is no RPM feedback for GPU control.
 - The controller assumes two fans and fan 0 = CPU / fan 1 = GPU.
 - Do not run MyASUS fan diagnostics or Armoury Crate manual fan modes while the controller is active; they can conflict with EC manual mode. Armoury Crate performance modes may remain in use, but they change CPU/GPU power and therefore temperatures.
 - Sleep/resume can reset the EC manual mode. If curves stop responding after resume, stop and restart the controller (or use `Restore` and `Start`).

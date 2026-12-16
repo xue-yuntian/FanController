@@ -73,7 +73,7 @@ The build output (`dist/`) is generated and is intentionally ignored by Git.
 
 ## Install
 
-Use a release archive, or build from source and use the `dist/` folder.
+Use a prebuilt package from the [GitHub Releases](https://github.com/xue-yuntian/gpu-fan-controller/releases) page, or build from source and use the `dist/` folder.
 
 ```powershell
 .\build.ps1

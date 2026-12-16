@@ -73,7 +73,7 @@ cd gpu-fan-controller
 
 ## 安装
 
-使用 Release 压缩包，或者自己编译后使用 `dist/`。
+使用 [GitHub Releases](https://github.com/xue-yuntian/gpu-fan-controller/releases) 里的预编译包，或者自己编译后使用 `dist/`。
 
 ```powershell
 .\build.ps1

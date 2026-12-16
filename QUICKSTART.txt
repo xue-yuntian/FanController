@@ -1,0 +1,34 @@
+GPU Fan Controller - quick start
+================================
+
+1. Extract this folder to a permanent location, for example:
+   C:\Tools\GpuFanController
+
+2. Run Install-GpuFanControl.cmd as administrator.
+   It will:
+   - create two SYSTEM scheduled tasks;
+   - start the fan controller;
+   - create fan-curves.ini from the example if one does not exist;
+   - create a "Fan Controller" shortcut in your Startup folder for the tray editor.
+
+3. Start FanTray.exe once, or sign out and back in.
+   The fan icon appears in the Windows notification area overflow (click ^).
+
+4. Click the fan icon, edit the curves, then click Apply. The controller reloads
+   the config in about one second; no restart is required.
+
+Safety
+------
+- This is unofficial software. It talks to the ASUS EC fan interface and can
+  stop fans when a curve reaches 0%. Use at your own risk.
+- Only tested on ASUS TUF FX608LM. Other ASUS models may work, other brands do not.
+- Do not move this folder after installing; re-run the installer if you move it.
+
+Stop / restore
+--------------
+- Stop-GpuFanControl.cmd : stop the controller and return both fans to EC automatic.
+- Restore-GpuFanAuto.cmd : force both fans back to automatic mode.
+- Disable-GpuFanAutoStart.cmd : stop the controller starting at boot.
+- Uninstall-GpuFanControl.cmd : remove tasks, shortcut, and the tray process.
+
+Logs: data\install-log.txt, data\controller.log, data\watchdog.log.

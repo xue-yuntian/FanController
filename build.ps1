@@ -57,6 +57,7 @@ if ($LASTEXITCODE -ne 0) {
 
 $copyFiles = @(
     'assets\fan.ico',
+    'assets\fan-gray.ico',
     'config\fan-curves.example.ini',
     'scripts\install-controller-task.ps1',
     'scripts\Install-GpuFanControl.cmd',

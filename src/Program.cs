@@ -22,6 +22,7 @@ namespace GpuFanController
             Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
         private static readonly string DataDir = Path.Combine(AppDir, "data");
         private static readonly string StopFlagPath = Path.Combine(DataDir, "stop.flag");
+        private static readonly string PauseFlagPath = Path.Combine(DataDir, "paused.flag");
         private static readonly string CleanFlagPath = Path.Combine(DataDir, "clean.flag");
         private static readonly string ArmedFlagPath = Path.Combine(DataDir, "armed.flag");
         private static readonly string ControllerLogPath = Path.Combine(DataDir, "controller.log");
@@ -934,37 +935,50 @@ namespace GpuFanController
                     }
                     WriteLog("Watchdog started, PID " + watchdog.Id, ControllerLogPath);
 
-                    // Arm before touching the EC fan-test mode.
-                    File.WriteAllText(ArmedFlagPath, "ARMED " + DateTime.Now.ToString("o"));
-
-                    int cpuPercent;
-                    int gpuPercent;
-                    if (fixedPercent >= 0)
+                    bool paused = File.Exists(PauseFlagPath);
+                    int cpuPercent = 0;
+                    int gpuPercent = 0;
+                    if (paused)
                     {
-                        cpuPercent = fixedPercent;
-                        gpuPercent = fixedPercent;
+                        // Make sure a stale manual-mode state cannot survive a restart while paused.
+                        _fansControlled = true;
+                        RestoreFansAuto();
+                        WriteLog("Controller started paused; both fans left to EC automatic control.", ControllerLogPath);
+                        Say("Controller started paused; both fans are under EC automatic control.");
+                        Say("Use the tray window switch to resume.");
                     }
                     else
                     {
-                        cpuPercent = GetInitialDuty(config.Cpu, cpuTemp, config.CpuForce100Temp, config.MinPercent);
-                        gpuPercent = GetInitialDuty(config.Gpu, gpuTemp, config.GpuForce100Temp, config.MinPercent);
-                    }
+                        // Arm before touching the EC fan-test mode.
+                        File.WriteAllText(ArmedFlagPath, "ARMED " + DateTime.Now.ToString("o"));
 
-                    _fansControlled = true;
-                    _fanAutoRestored = false;
-                    EnableManualMode();
-                    Thread.Sleep(1000);
-                    ApplyFanDuties(cpuPercent, gpuPercent);
-                    WriteLog("Fan control applied: CPU " + cpuPercent + "%, GPU " + gpuPercent + "%.", ControllerLogPath);
+                        if (fixedPercent >= 0)
+                        {
+                            cpuPercent = fixedPercent;
+                            gpuPercent = fixedPercent;
+                        }
+                        else
+                        {
+                            cpuPercent = GetInitialDuty(config.Cpu, cpuTemp, config.CpuForce100Temp, config.MinPercent);
+                            gpuPercent = GetInitialDuty(config.Gpu, gpuTemp, config.GpuForce100Temp, config.MinPercent);
+                        }
+
+                        _fansControlled = true;
+                        _fanAutoRestored = false;
+                        EnableManualMode();
+                        Thread.Sleep(1000);
+                        ApplyFanDuties(cpuPercent, gpuPercent);
+                        WriteLog("Fan control applied: CPU " + cpuPercent + "%, GPU " + gpuPercent + "%.", ControllerLogPath);
+
+                        Say("Both fans are now controlled by this program through the ASUS EC test mode.");
+                        Say("Run Stop-GpuFanControl.cmd or create data\\stop.flag to stop and restore automatic control.");
+                        Say("If this process dies unexpectedly, the watchdog forces both fans to 100%.");
+                    }
+                    Say();
 
                     _csvPath = Path.Combine(DataDir, "session_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".csv");
                     WriteCsv(cpuTemp, gpuTemp, cpuPercent, gpuPercent, cpuFanStart, gpuFanStart,
-                        fixedPercent >= 0 ? "fixed" : "curve");
-
-                    Say("Both fans are now controlled by this program through the ASUS EC test mode.");
-                    Say("Run Stop-GpuFanControl.cmd or create data\\stop.flag to stop and restore automatic control.");
-                    Say("If this process dies unexpectedly, the watchdog forces both fans to 100%.");
-                    Say();
+                        paused ? "paused" : (fixedPercent >= 0 ? "fixed" : "curve"));
 
                     _stopRequested = false;
                     if (Environment.UserInteractive)
@@ -1057,52 +1071,97 @@ namespace GpuFanController
                                 WriteLog("CPU temperature read failed.", ControllerLogPath);
                         }
 
+                        bool pauseRequested = File.Exists(PauseFlagPath);
+                        if (pauseRequested != paused)
+                        {
+                            if (pauseRequested)
+                            {
+                                RestoreFansAuto();
+                                TryDelete(ArmedFlagPath);
+                                currentCpuPercent = 0;
+                                currentGpuPercent = 0;
+                                cpuFanLowCount = 0;
+                                emergency = false;
+                                paused = true;
+                                WriteLog("Controller paused; both fans returned to EC automatic control.", ControllerLogPath);
+                            }
+                            else
+                            {
+                                // Arm before re-entering the EC manual fan-test mode.
+                                File.WriteAllText(ArmedFlagPath, "ARMED " + DateTime.Now.ToString("o"));
+                                _fansControlled = true;
+                                _fanAutoRestored = false;
+                                EnableManualMode();
+                                Thread.Sleep(1000);
+                                if (fixedPercent >= 0)
+                                {
+                                    currentCpuPercent = fixedPercent;
+                                    currentGpuPercent = fixedPercent;
+                                }
+                                else
+                                {
+                                    currentCpuPercent = GetInitialDuty(config.Cpu, cpuTemp,
+                                        config.CpuForce100Temp, config.MinPercent);
+                                    currentGpuPercent = GetInitialDuty(config.Gpu, gpuTemp,
+                                        config.GpuForce100Temp, config.MinPercent);
+                                }
+                                ApplyFanDuties(currentCpuPercent, currentGpuPercent);
+                                cpuFanLowCount = 0;
+                                emergency = false;
+                                paused = false;
+                                WriteLog("Controller resumed; fan curves re-enabled.", ControllerLogPath);
+                            }
+                        }
+
                         bool sensorFault = gpuFailCount >= 3 || cpuFailCount >= 3;
-                        int targetCpu;
-                        int targetGpu;
+                        int targetCpu = 0;
+                        int targetGpu = 0;
 
-                        if (sensorFault)
+                        if (!paused)
                         {
-                            targetCpu = 100;
-                            targetGpu = 100;
-                            if (gpuFailCount == 3 || cpuFailCount == 3)
-                                WriteLog("Temperature sensor unavailable; forcing both fans to 100%.", ControllerLogPath);
-                        }
-                        else if (fixedPercent >= 0)
-                        {
-                            targetCpu = fixedPercent;
-                            targetGpu = fixedPercent;
-                            if (cpuOk && cpuTemp >= config.CpuForce100Temp)
+                            if (sensorFault)
+                            {
                                 targetCpu = 100;
-                            if (gpuOk && gpuTemp >= config.GpuForce100Temp)
                                 targetGpu = 100;
-                        }
-                        else
-                        {
-                            targetCpu = cpuTemp >= config.CpuForce100Temp
-                                ? 100
-                                : config.Cpu.GetDuty(cpuTemp, config.MinPercent);
-                            targetGpu = gpuTemp >= config.GpuForce100Temp
-                                ? 100
-                                : config.Gpu.GetDuty(gpuTemp, config.MinPercent);
-                        }
+                                if (gpuFailCount == 3 || cpuFailCount == 3)
+                                    WriteLog("Temperature sensor unavailable; forcing both fans to 100%.", ControllerLogPath);
+                            }
+                            else if (fixedPercent >= 0)
+                            {
+                                targetCpu = fixedPercent;
+                                targetGpu = fixedPercent;
+                                if (cpuOk && cpuTemp >= config.CpuForce100Temp)
+                                    targetCpu = 100;
+                                if (gpuOk && gpuTemp >= config.GpuForce100Temp)
+                                    targetGpu = 100;
+                            }
+                            else
+                            {
+                                targetCpu = cpuTemp >= config.CpuForce100Temp
+                                    ? 100
+                                    : config.Cpu.GetDuty(cpuTemp, config.MinPercent);
+                                targetGpu = gpuTemp >= config.GpuForce100Temp
+                                    ? 100
+                                    : config.Gpu.GetDuty(gpuTemp, config.MinPercent);
+                            }
 
-                        if (emergency)
-                        {
-                            targetCpu = 100;
-                            targetGpu = 100;
-                        }
+                            if (emergency)
+                            {
+                                targetCpu = 100;
+                                targetGpu = 100;
+                            }
 
-                        bool immediateBoth = sensorFault || emergency;
-                        bool immediateCpuUp = immediateBoth ||
-                                              (cpuOk && cpuTemp >= config.CpuForce100Temp);
-                        bool immediateGpuUp = immediateBoth ||
-                                              (gpuOk && gpuTemp >= config.GpuForce100Temp);
-                        currentCpuPercent = StepDuty(currentCpuPercent, targetCpu,
-                            config.UpStepPercent, config.DownStepPercent, immediateCpuUp);
-                        currentGpuPercent = StepDuty(currentGpuPercent, targetGpu,
-                            config.UpStepPercent, config.DownStepPercent, immediateGpuUp);
-                        ApplyFanDuties(currentCpuPercent, currentGpuPercent);
+                            bool immediateBoth = sensorFault || emergency;
+                            bool immediateCpuUp = immediateBoth ||
+                                                  (cpuOk && cpuTemp >= config.CpuForce100Temp);
+                            bool immediateGpuUp = immediateBoth ||
+                                                  (gpuOk && gpuTemp >= config.GpuForce100Temp);
+                            currentCpuPercent = StepDuty(currentCpuPercent, targetCpu,
+                                config.UpStepPercent, config.DownStepPercent, immediateCpuUp);
+                            currentGpuPercent = StepDuty(currentGpuPercent, targetGpu,
+                                config.UpStepPercent, config.DownStepPercent, immediateGpuUp);
+                            ApplyFanDuties(currentCpuPercent, currentGpuPercent);
+                        }
 
                         if (DateTime.UtcNow >= nextCpuRead)
                         {
@@ -1118,23 +1177,30 @@ namespace GpuFanController
                             }
                             nextCpuRead = DateTime.UtcNow.AddSeconds(5);
 
-                            if (cpuOk && cpuTemp > 45 && currentCpuPercent >= 20 && cpuFanRpm < 300)
-                                cpuFanLowCount++;
-                            else
-                                cpuFanLowCount = 0;
-
-                            if (cpuFanLowCount >= 3 && !emergency)
+                            if (!paused)
                             {
-                                emergency = true;
-                                WriteLog("CPU fan RPM did not respond to the commanded duty; forcing both fans to 100%.",
-                                    ControllerLogPath);
-                                ForceBothFans100();
-                                currentCpuPercent = 100;
-                                currentGpuPercent = 100;
+                                if (cpuOk && cpuTemp > 45 && currentCpuPercent >= 20 && cpuFanRpm < 300)
+                                    cpuFanLowCount++;
+                                else
+                                    cpuFanLowCount = 0;
+
+                                if (cpuFanLowCount >= 3 && !emergency)
+                                {
+                                    emergency = true;
+                                    WriteLog("CPU fan RPM did not respond to the commanded duty; forcing both fans to 100%.",
+                                        ControllerLogPath);
+                                    ForceBothFans100();
+                                    currentCpuPercent = 100;
+                                    currentGpuPercent = 100;
+                                }
+                            }
+                            else
+                            {
+                                cpuFanLowCount = 0;
                             }
 
                             WriteCsv(cpuTemp, gpuTemp, currentCpuPercent, currentGpuPercent, cpuFanRpm, gpuFanRpm,
-                                emergency ? "emergency" : (fixedPercent >= 0 ? "fixed" : "curve"));
+                                paused ? "paused" : (emergency ? "emergency" : (fixedPercent >= 0 ? "fixed" : "curve")));
                         }
 
                         Say(string.Format(
@@ -1145,17 +1211,18 @@ namespace GpuFanController
                             currentCpuPercent,
                             gpuOk ? gpuTemp.ToString(CultureInfo.InvariantCulture) : "n/a",
                             currentGpuPercent, cpuFanRpm, gpuFanRpm,
-                            emergency ? " | EMERGENCY" : (sensorFault ? " | SENSOR FAULT" : "")));
+                            paused ? " | PAUSED" :
+                                (emergency ? " | EMERGENCY" : (sensorFault ? " | SENSOR FAULT" : ""))));
 
                         try
                         {
                             File.WriteAllText(StatusPath, string.Format(
                                 CultureInfo.InvariantCulture,
-                                "{0} cpu_temp_c={1} gpu_temp_c={2} cpu_duty_percent={3} gpu_duty_percent={4} cpu_fan_rpm={5} gpu_fan_rpm={6} emergency={7}",
+                                "{0} cpu_temp_c={1} gpu_temp_c={2} cpu_duty_percent={3} gpu_duty_percent={4} cpu_fan_rpm={5} gpu_fan_rpm={6} emergency={7} paused={8}",
                                 DateTime.Now.ToString("o"),
                                 cpuOk ? cpuTemp.ToString("0", CultureInfo.InvariantCulture) : "n/a",
                                 gpuOk ? gpuTemp.ToString(CultureInfo.InvariantCulture) : "n/a",
-                                currentCpuPercent, currentGpuPercent, cpuFanRpm, gpuFanRpm, emergency));
+                                currentCpuPercent, currentGpuPercent, cpuFanRpm, gpuFanRpm, emergency, paused));
                         }
                         catch
                         {

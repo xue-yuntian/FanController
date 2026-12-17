@@ -16,6 +16,9 @@ Fan Controller - quick start
 
 4. Click the fan icon, edit the curves, then click Apply. The controller reloads
    the config in about one second; no restart is required.
+5. To pause or resume fan control, click the controller switch at the top of the
+   editor or the "控制器开关" item in the tray menu. The tray icon is colored while
+   active and grayscale while paused. The tray menu has no Exit Tray item.
 
 Safety
 ------
@@ -26,7 +29,8 @@ Safety
 
 Stop / restore
 --------------
-- Stop-GpuFanControl.cmd : stop the controller and return both fans to EC automatic.
+- Controller switch in the tray : pause or resume curve control; the controller process stays running.
+- Stop-GpuFanControl.cmd : stop the controller process and return both fans to EC automatic.
 - Restore-GpuFanAuto.cmd : force both fans back to automatic mode.
 - Disable-GpuFanAutoStart.cmd : stop the controller starting at boot.
 - Uninstall-GpuFanControl.cmd : remove tasks, shortcut, and the tray process.

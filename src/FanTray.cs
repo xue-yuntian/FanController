@@ -73,16 +73,22 @@ namespace FanTrayUI
         private readonly NotifyIcon _notify;
         private readonly ContextMenuStrip _menu;
         private readonly ToolStripMenuItem _statusItem;
+        private readonly ToolStripMenuItem _controllerItem;
         private readonly CurveForm _form;
         private readonly System.Windows.Forms.Timer _timer;
         private readonly Icon _trayIcon;
+        private readonly Icon _trayIconGray;
+        private bool _controllerRunning;
+        private bool _controllerPaused;
 
         public TrayContext(bool showWindow)
         {
-            _trayIcon = LoadTrayIcon();
+            _trayIcon = LoadTrayIcon("fan.ico", null);
+            _trayIconGray = LoadTrayIcon("fan-gray.ico", _trayIcon);
             _form = new CurveForm();
             _form.Icon = _trayIcon;
             _menu = new ContextMenuStrip();
+            _menu.Opening += delegate { UpdateStatus(); };
             ToolStripMenuItem open = new ToolStripMenuItem("调整风扇曲线");
             open.Click += delegate { ShowForm(); };
             _menu.Items.Add(open);
@@ -96,9 +102,10 @@ namespace FanTrayUI
             _menu.Items.Add(refresh);
             _menu.Items.Add(new ToolStripSeparator());
 
-            ToolStripMenuItem exit = new ToolStripMenuItem("退出托盘");
-            exit.Click += delegate { ExitApplication(); };
-            _menu.Items.Add(exit);
+            _controllerItem = new ToolStripMenuItem("控制器开关");
+            _controllerItem.Enabled = false;
+            _controllerItem.Click += delegate { ToggleControllerFromMenu(); };
+            _menu.Items.Add(_controllerItem);
 
             _notify = new NotifyIcon();
             _notify.Icon = _trayIcon;
@@ -112,7 +119,7 @@ namespace FanTrayUI
             };
 
             _timer = new System.Windows.Forms.Timer();
-            _timer.Interval = 2000;
+            _timer.Interval = 1000;
             _timer.Tick += delegate { UpdateStatus(); };
             _timer.Start();
             UpdateStatus();
@@ -121,13 +128,15 @@ namespace FanTrayUI
                 ShowForm();
         }
 
-        private static Icon LoadTrayIcon()
+        private static Icon LoadTrayIcon(string fileName, Icon fallback)
         {
             try
             {
-                string iconPath = Path.Combine(Program.AppDir, "fan.ico");
+                string iconPath = Path.Combine(Program.AppDir, fileName);
                 if (File.Exists(iconPath))
                     return new Icon(iconPath);
+                if (fallback != null)
+                    return fallback;
                 Icon embedded = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
                 if (embedded != null)
                     return embedded;
@@ -135,7 +144,7 @@ namespace FanTrayUI
             catch
             {
             }
-            return SystemIcons.Application;
+            return fallback ?? SystemIcons.Application;
         }
 
         private void ShowForm()
@@ -157,16 +166,21 @@ namespace FanTrayUI
                 bool running = Process.GetProcessesByName("GpuFanController").Length > 0;
                 if (!running)
                 {
+                    ApplyControllerVisuals(false, false);
                     _statusItem.Text = "控制器未运行（当前由 EC 自动控制）";
                     _notify.Text = "风扇曲线 - 控制器未运行";
+                    _form.SyncControllerState(false, false);
                     return;
                 }
 
                 string statusFile = Path.Combine(Program.AppDir, "data", "status.txt");
                 if (!File.Exists(statusFile))
                 {
+                    bool startingPaused = File.Exists(Path.Combine(Program.AppDir, "data", "paused.flag"));
+                    ApplyControllerVisuals(true, startingPaused);
                     _statusItem.Text = "控制器运行中（等待状态文件）";
                     _notify.Text = "风扇曲线";
+                    _form.SyncControllerState(true, startingPaused);
                     return;
                 }
 
@@ -176,13 +190,60 @@ namespace FanTrayUI
                 string cpuDuty = Value(values, "cpu_duty_percent");
                 string gpuTemp = Value(values, "gpu_temp_c");
                 string gpuDuty = Value(values, "gpu_duty_percent");
-                _statusItem.Text = "运行中 | CPU " + cpuTemp + "°C " + cpuDuty + "% | GPU " +
-                                   gpuTemp + "°C " + gpuDuty + "%";
-                _notify.Text = "CPU " + cpuTemp + "C " + cpuDuty + "% | GPU " + gpuTemp + "C " + gpuDuty + "%";
+                bool paused = string.Equals(Value(values, "paused"), "True",
+                    StringComparison.OrdinalIgnoreCase);
+                ApplyControllerVisuals(true, paused);
+                _form.SyncControllerState(true, paused);
+                if (paused)
+                {
+                    _statusItem.Text = "已暂停（EC自动） | CPU " + cpuTemp + "°C | GPU " + gpuTemp + "°C";
+                    _notify.Text = "风扇曲线 - 已暂停（EC自动）";
+                }
+                else
+                {
+                    _statusItem.Text = "运行中 | CPU " + cpuTemp + "°C " + cpuDuty + "% | GPU " +
+                                       gpuTemp + "°C " + gpuDuty + "%";
+                    _notify.Text = "CPU " + cpuTemp + "C " + cpuDuty + "% | GPU " + gpuTemp + "C " + gpuDuty + "%";
+                }
             }
             catch (Exception ex)
             {
                 Program.Log("UpdateStatus: " + ex.Message);
+            }
+        }
+
+        private void ApplyControllerVisuals(bool running, bool paused)
+        {
+            _controllerRunning = running;
+            _controllerPaused = running && paused;
+            _controllerItem.Enabled = running;
+            _controllerItem.Checked = running && !paused;
+            Icon icon = running && !paused ? _trayIcon : _trayIconGray;
+            _notify.Icon = icon;
+            _form.Icon = icon;
+        }
+
+        private void ToggleControllerFromMenu()
+        {
+            if (!_controllerRunning)
+                return;
+            try
+            {
+                string dataDir = Path.Combine(Program.AppDir, "data");
+                Directory.CreateDirectory(dataDir);
+                string pausePath = Path.Combine(dataDir, "paused.flag");
+                bool targetPaused = !_controllerPaused;
+                if (targetPaused)
+                    File.WriteAllText(pausePath, "paused");
+                else if (File.Exists(pausePath))
+                    File.Delete(pausePath);
+                ApplyControllerVisuals(true, targetPaused);
+            }
+            catch (Exception ex)
+            {
+                Program.Log("ToggleControllerFromMenu: " + ex);
+                MessageBox.Show("切换控制器失败：\r\n" + ex.Message, "风扇曲线",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
@@ -214,6 +275,8 @@ namespace FanTrayUI
             _notify.Dispose();
             _form.CloseForExit();
             _trayIcon.Dispose();
+            if (!ReferenceEquals(_trayIconGray, _trayIcon))
+                _trayIconGray.Dispose();
             ExitThread();
         }
     }
@@ -230,8 +293,13 @@ namespace FanTrayUI
         private readonly NumericUpDown _gpuForceBox;
         private readonly CurveEditor _cpuEditor;
         private readonly CurveEditor _gpuEditor;
+        private readonly CheckBox _controllerSwitch;
         private FanControlConfig _config;
         private bool _allowClose;
+        private bool _updatingControllerSwitch;
+        private bool _controllerSyncInitialized;
+        private bool _syncedControllerRunning;
+        private bool _syncedControllerPaused;
 
         public CurveForm()
         {
@@ -248,7 +316,8 @@ namespace FanTrayUI
             TableLayoutPanel root = new TableLayoutPanel();
             root.Dock = DockStyle.Fill;
             root.ColumnCount = 1;
-            root.RowCount = 2;
+            root.RowCount = 3;
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 34f));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 112f));
 
@@ -323,8 +392,26 @@ namespace FanTrayUI
             footer.Controls.Add(safety, 0, 0);
             footer.Controls.Add(buttons, 0, 1);
 
-            root.Controls.Add(tabs, 0, 0);
-            root.Controls.Add(footer, 0, 1);
+            FlowLayoutPanel controllerBar = new FlowLayoutPanel();
+            controllerBar.Dock = DockStyle.Fill;
+            controllerBar.WrapContents = false;
+            controllerBar.FlowDirection = FlowDirection.LeftToRight;
+            _controllerSwitch = new CheckBox();
+            _controllerSwitch.AutoSize = true;
+            _controllerSwitch.Text = "控制器：开启";
+            _controllerSwitch.Checked = true;
+            _controllerSwitch.CheckedChanged += delegate { OnControllerSwitchChanged(); };
+            Label switchHint = new Label();
+            switchHint.AutoSize = true;
+            switchHint.Text = "关闭后交回 EC 自动控制（控制器进程保留）";
+            switchHint.ForeColor = Color.FromArgb(100, 100, 100);
+            switchHint.Padding = new Padding(8, 6, 0, 0);
+            controllerBar.Controls.Add(_controllerSwitch);
+            controllerBar.Controls.Add(switchHint);
+
+            root.Controls.Add(controllerBar, 0, 0);
+            root.Controls.Add(tabs, 0, 1);
+            root.Controls.Add(footer, 0, 2);
             Controls.Add(root);
 
             FormClosing += delegate(object sender, FormClosingEventArgs e)
@@ -337,6 +424,10 @@ namespace FanTrayUI
             };
 
             LoadConfig();
+            _updatingControllerSwitch = true;
+            _controllerSwitch.Checked = !File.Exists(Path.Combine(_appDir, "data", "paused.flag"));
+            _updatingControllerSwitch = false;
+            UpdateControllerSwitchText();
         }
 
         private static NumericUpDown MakeNumeric(int min, int max, int width)
@@ -379,6 +470,86 @@ namespace FanTrayUI
             SetNumeric(_gpuForceBox, (int)Math.Round(_config.GpuForce100Temp));
             UpdateChartRanges();
             _statusLabel.Text = "已载入 " + _configPath;
+        }
+
+        private void OnControllerSwitchChanged()
+        {
+            if (_updatingControllerSwitch)
+                return;
+            UpdateControllerSwitchText();
+            try
+            {
+                string dataDir = Path.Combine(_appDir, "data");
+                Directory.CreateDirectory(dataDir);
+                string pausePath = Path.Combine(dataDir, "paused.flag");
+                if (_controllerSwitch.Checked)
+                {
+                    if (File.Exists(pausePath))
+                        File.Delete(pausePath);
+                    _statusLabel.Text = "正在恢复控制器...";
+                }
+                else
+                {
+                    File.WriteAllText(pausePath, "paused");
+                    _statusLabel.Text = "正在暂停控制器，交回 EC 自动控制...";
+                }
+            }
+            catch (Exception ex)
+            {
+                _updatingControllerSwitch = true;
+                _controllerSwitch.Checked = !_controllerSwitch.Checked;
+                _updatingControllerSwitch = false;
+                UpdateControllerSwitchText();
+                MessageBox.Show(this, "切换控制器失败：\r\n" + ex.Message, "风扇曲线",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void UpdateControllerSwitchText()
+        {
+            _controllerSwitch.Text = _controllerSwitch.Checked
+                ? "控制器：开启"
+                : "控制器：关闭（EC自动）";
+        }
+
+        public void SyncControllerState(bool running, bool paused)
+        {
+            bool changed = !_controllerSyncInitialized ||
+                           running != _syncedControllerRunning ||
+                           (running && paused != _syncedControllerPaused);
+            _updatingControllerSwitch = true;
+            try
+            {
+                if (!running)
+                {
+                    _controllerSwitch.Enabled = false;
+                    _controllerSwitch.Checked = false;
+                    _controllerSwitch.Text = "控制器：未运行";
+                }
+                else
+                {
+                    _controllerSwitch.Enabled = true;
+                    _controllerSwitch.Checked = !paused;
+                    _controllerSwitch.Text = paused ? "控制器：关闭（EC自动）" : "控制器：开启";
+                }
+            }
+            finally
+            {
+                _updatingControllerSwitch = false;
+                _controllerSyncInitialized = true;
+                _syncedControllerRunning = running;
+                _syncedControllerPaused = running && paused;
+            }
+
+            if (changed)
+            {
+                if (!running)
+                    _statusLabel.Text = "控制器未运行（当前由 EC 自动控制）。";
+                else if (paused)
+                    _statusLabel.Text = "控制器已暂停（EC 自动控制）。";
+                else
+                    _statusLabel.Text = "控制器已开启。";
+            }
         }
 
         private static void SetNumeric(NumericUpDown box, int value)

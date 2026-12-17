@@ -4,7 +4,7 @@ Requires Pillow. Run from any directory; output goes next to this script.
 """
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 
 S = 1024
 C = S // 2
@@ -46,4 +46,12 @@ icon = base.resize((256, 256), Image.LANCZOS)
 icon.save(OUT / "fan.ico", format="ICO",
           sizes=[(16, 16), (20, 20), (24, 24), (32, 32), (40, 40), (48, 48), (64, 64), (128, 128), (256, 256)])
 icon.save(OUT / "fan.png")
-print("Generated", OUT / "fan.ico", "and", OUT / "fan.png")
+
+# Desaturated copy used by the tray when curve control is paused.
+alpha = icon.getchannel("A")
+gray = ImageOps.grayscale(icon)
+gray_icon = Image.merge("RGBA", (gray, gray, gray, alpha))
+gray_icon.save(OUT / "fan-gray.ico", format="ICO",
+               sizes=[(16, 16), (20, 20), (24, 24), (32, 32), (40, 40), (48, 48), (64, 64), (128, 128), (256, 256)])
+gray_icon.save(OUT / "fan-gray.png")
+print("Generated", OUT / "fan.ico", "and", OUT / "fan-gray.ico")

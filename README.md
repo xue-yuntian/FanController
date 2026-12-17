@@ -46,6 +46,7 @@ The program does **not** redistribute `AsusWinIO64.dll` or any ASUS binaries. It
 - Optional low-temperature stop zones (`0%` duty).
 - Configurable maximum rate of change per second for both fan spin-up and spin-down.
 - Tray editor with draggable curve points, numeric editing, add/remove points, and live reload.
+- Tray controller switch that pauses/resumes curve control without UAC. The tray icon is colored while active and grayscale while paused.
 - Headless SYSTEM controller with a watchdog process and fail-safe behavior.
 - Controller starts at boot; tray editor starts at login.
 - Safety overrides at configurable full-speed temperatures, sensor failure, and CPU fan stall detection.
@@ -98,12 +99,13 @@ Logs are written under `data/`: `install-log.txt`, `controller.log`, `watchdog.l
 
 ## Using the tray editor
 
-- Left-click the fan icon to open **风扇曲线设置** (Fan Curve Settings). Right-click for the menu and current status.
+- Left-click the fan icon to open **风扇曲线设置** (Fan Curve Settings). Right-click for the menu, current status, and **控制器开关** (Controller switch). There is no Exit Tray item.
+- The top switch and the right-click **控制器开关** item pause/resume curve control with one click. The controller process stays running, and no UAC prompt is needed. Off returns both fans to EC automatic control and disarms the watchdog; on re-enters manual mode. The tray and window icons are colored while active and grayscale while paused.
 - Use the **CPU 风扇** / **GPU 风扇** tabs. Click directly on the curve to insert a point at that temperature (the point starts on the current curve; drag it afterward to shape it). Drag existing points, or select one and use the numeric temperature/duty fields. `删除选中点` removes the selected point (2–32 points per curve).
 - The safety row controls minimum duty, maximum upward/downward change per second, and the CPU/GPU full-speed temperatures.
 - Click **应用（立即生效）** (Apply). The controller hot-reloads the new file in about one second; **you do not stop the controller**.
 - The config is validated before it is written. If validation fails, nothing is applied and the old curves remain active.
-- Closing the window only hides it. **退出托盘** exits only the tray app; the controller keeps running.
+- Closing the window only hides it. The tray app has no Exit Tray command; it ends when you sign out or terminate the process. Use the controller switch to pause/resume fan control.
 - `FanTray.exe --open` launches the tray app with the editor open.
 - The tray editor UI is currently in Chinese. Localization contributions are welcome.
 
@@ -193,7 +195,7 @@ The controller runs a roughly one-second control loop. Target duties come from t
 - Only tested on the ASUS TUF FX608LM. Other ASUS models are untested. **Other brands are not supported.**
 - The controller assumes two fans and fan 0 = CPU / fan 1 = GPU.
 - Do not run MyASUS fan diagnostics or Armoury Crate manual fan modes while the controller is active; they can conflict with EC manual mode. Armoury Crate performance modes may remain in use, but they change CPU/GPU power and therefore temperatures.
-- Sleep/resume can reset the EC manual mode. If curves stop responding after resume, stop and restart the controller (or use `Restore` and `Start`).
+- Sleep/resume can reset the EC manual mode. If curves stop responding after resume, click the Controller switch off and on, or stop and restart the controller (or use `Restore` and `Start`).
 - If both the controller and watchdog are forcibly terminated, the fans may remain at their last duty or in manual mode. Run `Restore-GpuFanAuto.cmd` or reboot.
 - The tray editor is Chinese-only at v1.0.0.
 - The folder must not be moved after installation; re-run the installer if you move it.
@@ -203,7 +205,8 @@ The controller runs a roughly one-second control loop. Target duties come from t
 
 From the installed folder:
 
-- `Stop-GpuFanControl.cmd` — cleanly stop the controller; both fans return to EC automatic control.
+- Tray **控制器开关** (Controller switch), or the switch at the top of the editor: pause/resume curve control without stopping the controller process. Off returns both fans to EC automatic control; on resumes the curves.
+- `Stop-GpuFanControl.cmd` — cleanly stop the controller; both fans return to EC automatic control and the controller process exits.
 - `Restore-GpuFanAuto.cmd` — run the restore task (`GpuFanController.exe --restore`) to return both fans to automatic control.
 - `Disable-GpuFanAutoStart.cmd` — disable the boot-time scheduled task; the current controller process is not stopped.
 - `Uninstall-GpuFanControl.cmd` — stop the controller, restore automatic control, remove both scheduled tasks, remove the Startup shortcut, and stop the tray process. It does not delete the folder or your config/logs; delete the folder manually after checking that the tray is gone.

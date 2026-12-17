@@ -115,7 +115,7 @@ namespace FanTrayUI
             _notify.MouseClick += delegate(object sender, MouseEventArgs e)
             {
                 if (e.Button == MouseButtons.Left)
-                    ShowForm();
+                    ToggleControllerFromMenu();
             };
 
             _timer = new System.Windows.Forms.Timer();

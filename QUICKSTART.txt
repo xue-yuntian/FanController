@@ -14,11 +14,12 @@ Fan Controller - quick start
 3. Start FanTray.exe once, or sign out and back in.
    The fan icon appears in the Windows notification area overflow (click ^).
 
-4. Click the fan icon, edit the curves, then click Apply. The controller reloads
-   the config in about one second; no restart is required.
-5. To pause or resume fan control, click the controller switch at the top of the
-   editor or the "控制器开关" item in the tray menu. The tray icon is colored while
-   active and grayscale while paused. The tray menu has no Exit Tray item.
+4. Right-click the fan icon and choose "调整风扇曲线" (or use the desktop shortcut),
+   edit the curves, then click Apply. The controller reloads the config in about
+   one second; no restart is required.
+5. Left-click the fan icon to pause or resume fan control. The icon is colored while
+   active and grayscale while paused. The window top switch and the "控制器开关"
+   item in the tray menu do the same thing. The tray menu has no Exit Tray item.
 
 Safety
 ------

@@ -46,7 +46,7 @@ The program does **not** redistribute `AsusWinIO64.dll` or any ASUS binaries. It
 - Optional low-temperature stop zones (`0%` duty).
 - Configurable maximum rate of change per second for both fan spin-up and spin-down.
 - Tray editor with draggable curve points, numeric editing, add/remove points, and live reload.
-- Tray controller switch that pauses/resumes curve control without UAC. The tray icon is colored while active and grayscale while paused.
+- Tray controller switch: left-click the tray icon to pause/resume curve control without UAC. The icon is colored while active and grayscale while paused.
 - Headless SYSTEM controller with a watchdog process and fail-safe behavior.
 - Controller starts at boot; tray editor starts at login.
 - Safety overrides at configurable full-speed temperatures, sensor failure, and CPU fan stall detection.
@@ -99,8 +99,8 @@ Logs are written under `data/`: `install-log.txt`, `controller.log`, `watchdog.l
 
 ## Using the tray editor
 
-- Left-click the fan icon to open **风扇曲线设置** (Fan Curve Settings). Right-click for the menu, current status, and **控制器开关** (Controller switch). There is no Exit Tray item.
-- The top switch and the right-click **控制器开关** item pause/resume curve control with one click. The controller process stays running, and no UAC prompt is needed. Off returns both fans to EC automatic control and disarms the watchdog; on re-enters manual mode. The tray and window icons are colored while active and grayscale while paused.
+- Left-click the fan icon to toggle the controller switch (colored while active, grayscale while paused). This does **not** open the window. To open **风扇曲线设置** (Fan Curve Settings), right-click and choose **调整风扇曲线**, or use the desktop shortcut. The menu also has current status and **控制器开关** (Controller switch); there is no Exit Tray item.
+- The top switch, left-click, and right-click **控制器开关** all pause/resume curve control with one click. The controller process stays running, and no UAC prompt is needed. Off returns both fans to EC automatic control and disarms the watchdog; on re-enters manual mode. The tray and window icons are colored while active and grayscale while paused.
 - Use the **CPU 风扇** / **GPU 风扇** tabs. Click directly on the curve to insert a point at that temperature (the point starts on the current curve; drag it afterward to shape it). Drag existing points, or select one and use the numeric temperature/duty fields. `删除选中点` removes the selected point (2–32 points per curve).
 - The safety row controls minimum duty, maximum upward/downward change per second, and the CPU/GPU full-speed temperatures.
 - Click **应用（立即生效）** (Apply). The controller hot-reloads the new file in about one second; **you do not stop the controller**.
@@ -205,7 +205,7 @@ The controller runs a roughly one-second control loop. Target duties come from t
 
 From the installed folder:
 
-- Tray **控制器开关** (Controller switch), or the switch at the top of the editor: pause/resume curve control without stopping the controller process. Off returns both fans to EC automatic control; on resumes the curves.
+- Tray **控制器开关** (Controller switch), left-click the tray icon, or the switch at the top of the editor: pause/resume curve control without stopping the controller process. Off returns both fans to EC automatic control; on resumes the curves.
 - `Stop-GpuFanControl.cmd` — cleanly stop the controller; both fans return to EC automatic control and the controller process exits.
 - `Restore-GpuFanAuto.cmd` — run the restore task (`GpuFanController.exe --restore`) to return both fans to automatic control.
 - `Disable-GpuFanAutoStart.cmd` — disable the boot-time scheduled task; the current controller process is not stopped.

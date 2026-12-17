@@ -3,6 +3,7 @@
 Requires Pillow. Run from any directory; output goes next to this script.
 """
 from pathlib import Path
+import colorsys
 
 from PIL import Image, ImageDraw, ImageOps
 
@@ -54,4 +55,19 @@ gray_icon = Image.merge("RGBA", (gray, gray, gray, alpha))
 gray_icon.save(OUT / "fan-gray.ico", format="ICO",
                sizes=[(16, 16), (20, 20), (24, 24), (32, 32), (40, 40), (48, 48), (64, 64), (128, 128), (256, 256)])
 gray_icon.save(OUT / "fan-gray.png")
-print("Generated", OUT / "fan.ico", "and", OUT / "fan-gray.ico")
+
+# Red copy used while a controller switch request is pending.
+red_icon = icon.copy()
+pixels = red_icon.load()
+for y in range(red_icon.height):
+    for x in range(red_icon.width):
+        r, g, b, a = pixels[x, y]
+        hue, sat, val = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
+        if sat > 0.12:
+            hue = (hue - 0.58) % 1.0
+            r, g, b = colorsys.hsv_to_rgb(hue, sat, val)
+            pixels[x, y] = (int(r * 255), int(g * 255), int(b * 255), a)
+red_icon.save(OUT / "fan-red.ico", format="ICO",
+              sizes=[(16, 16), (20, 20), (24, 24), (32, 32), (40, 40), (48, 48), (64, 64), (128, 128), (256, 256)])
+red_icon.save(OUT / "fan-red.png")
+print("Generated", OUT / "fan.ico", OUT / "fan-gray.ico", "and", OUT / "fan-red.ico")

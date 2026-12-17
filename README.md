@@ -46,7 +46,7 @@ The program does **not** redistribute `AsusWinIO64.dll` or any ASUS binaries. It
 - Optional low-temperature stop zones (`0%` duty).
 - Configurable maximum rate of change per second for both fan spin-up and spin-down.
 - Tray editor with draggable curve points, numeric editing, add/remove points, and live reload.
-- Tray controller switch: left-click the tray icon to pause/resume curve control without UAC. The icon is colored while active and grayscale while paused.
+- Tray controller switch: left-click the tray icon to pause/resume curve control without UAC. The icon is colored while active, grayscale while paused, and red while a switch request is pending.
 - Headless SYSTEM controller with a watchdog process and fail-safe behavior.
 - Controller starts at boot; tray editor starts at login.
 - Safety overrides at configurable full-speed temperatures, sensor failure, and CPU fan stall detection.
@@ -100,7 +100,7 @@ Logs are written under `data/`: `install-log.txt`, `controller.log`, `watchdog.l
 ## Using the tray editor
 
 - Left-click the fan icon to toggle the controller switch (colored while active, grayscale while paused). This does **not** open the window. To open **风扇曲线设置** (Fan Curve Settings), right-click and choose **调整风扇曲线**, or use the desktop shortcut. The menu also has current status and **控制器开关** (Controller switch); there is no Exit Tray item.
-- The top switch, left-click, and right-click **控制器开关** all pause/resume curve control with one click. The controller process stays running, and no UAC prompt is needed. Off returns both fans to EC automatic control and disarms the watchdog; on re-enters manual mode. The tray and window icons are colored while active and grayscale while paused.
+- The top switch, left-click, and right-click **控制器开关** all pause/resume curve control with one click. The controller process stays running, and no UAC prompt is needed. Off returns both fans to EC automatic control and disarms the watchdog; on re-enters manual mode. The tray and window icons are colored while active, grayscale while paused, and red while a switch request is pending (usually 1–3 seconds).
 - Use the **CPU 风扇** / **GPU 风扇** tabs. Click directly on the curve to insert a point at that temperature (the point starts on the current curve; drag it afterward to shape it). Drag existing points, or select one and use the numeric temperature/duty fields. `删除选中点` removes the selected point (2–32 points per curve).
 - The safety row controls minimum duty, maximum upward/downward change per second, and the CPU/GPU full-speed temperatures.
 - Click **应用（立即生效）** (Apply). The controller hot-reloads the new file in about one second; **you do not stop the controller**.

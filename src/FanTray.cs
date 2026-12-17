@@ -14,36 +14,46 @@ namespace FanTrayUI
 {
     internal static class Program
     {
+        private const string ShowEventName = "Local\\FanCurveTrayShow";
+
         [STAThread]
         private static void Main(string[] args)
         {
             bool showWindow = args.Length > 0 && args[0] == "--open";
-            bool createdNew;
-            using (Mutex mutex = new Mutex(true, "Local\\FanCurveTray", out createdNew))
+            using (EventWaitHandle showEvent = new EventWaitHandle(
+                false, EventResetMode.ManualReset, ShowEventName))
             {
-                if (!createdNew)
-                    return;
-                try
+                bool createdNew;
+                using (Mutex mutex = new Mutex(true, "Local\\FanCurveTray", out createdNew))
                 {
-                    Application.EnableVisualStyles();
-                    Application.SetCompatibleTextRenderingDefault(false);
-                    Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e)
+                    if (!createdNew)
                     {
-                        Log("UI thread exception: " + e.Exception);
-                        MessageBox.Show("风扇曲线界面出错：\r\n" + e.Exception.Message,
+                        if (showWindow)
+                            showEvent.Set();
+                        return;
+                    }
+                    try
+                    {
+                        Application.EnableVisualStyles();
+                        Application.SetCompatibleTextRenderingDefault(false);
+                        Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e)
+                        {
+                            Log("UI thread exception: " + e.Exception);
+                            MessageBox.Show("风扇曲线界面出错：\r\n" + e.Exception.Message,
+                                "风扇曲线", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        };
+                        AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e)
+                        {
+                            Log("Unhandled exception: " + e.ExceptionObject);
+                        };
+                        Application.Run(new TrayContext(showWindow, showEvent));
+                    }
+                    catch (Exception ex)
+                    {
+                        Log("Startup exception: " + ex);
+                        MessageBox.Show("风扇托盘程序启动失败：\r\n" + ex.Message,
                             "风扇曲线", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    };
-                    AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e)
-                    {
-                        Log("Unhandled exception: " + e.ExceptionObject);
-                    };
-                    Application.Run(new TrayContext(showWindow));
-                }
-                catch (Exception ex)
-                {
-                    Log("Startup exception: " + ex);
-                    MessageBox.Show("风扇托盘程序启动失败：\r\n" + ex.Message,
-                        "风扇曲线", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
                 }
             }
         }
@@ -78,14 +88,20 @@ namespace FanTrayUI
         private readonly System.Windows.Forms.Timer _timer;
         private readonly Icon _trayIcon;
         private readonly Icon _trayIconGray;
+        private readonly Icon _trayIconRed;
         private bool _controllerRunning;
         private bool _controllerPaused;
+        private bool _controllerRequestedPaused;
+        private bool _controllerPending;
 
-        public TrayContext(bool showWindow)
+        public TrayContext(bool showWindow, EventWaitHandle showEvent)
         {
             _trayIcon = LoadTrayIcon("fan.ico", null);
             _trayIconGray = LoadTrayIcon("fan-gray.ico", _trayIcon);
+            _trayIconRed = LoadTrayIcon("fan-red.ico", _trayIcon);
             _form = new CurveForm();
+            _form.PrepareForShow();
+            _form.ControllerSwitchChanged += delegate { UpdateStatus(); };
             _form.Icon = _trayIcon;
             _menu = new ContextMenuStrip();
             _menu.Opening += delegate { UpdateStatus(); };
@@ -119,10 +135,31 @@ namespace FanTrayUI
             };
 
             _timer = new System.Windows.Forms.Timer();
-            _timer.Interval = 1000;
+            _timer.Interval = 500;
             _timer.Tick += delegate { UpdateStatus(); };
             _timer.Start();
             UpdateStatus();
+
+            Thread showThread = new Thread(delegate()
+            {
+                while (true)
+                {
+                    try
+                    {
+                        if (!showEvent.WaitOne())
+                            continue;
+                        showEvent.Reset();
+                        if (_form != null && !_form.IsDisposed)
+                            _form.BeginInvoke(new Action(ShowForm));
+                    }
+                    catch
+                    {
+                        break;
+                    }
+                }
+            });
+            showThread.IsBackground = true;
+            showThread.Start();
 
             if (showWindow)
                 ShowForm();
@@ -164,23 +201,24 @@ namespace FanTrayUI
             try
             {
                 bool running = Process.GetProcessesByName("GpuFanController").Length > 0;
+                string dataDir = Path.Combine(Program.AppDir, "data");
+                bool requestedPaused = File.Exists(Path.Combine(dataDir, "paused.flag"));
                 if (!running)
                 {
-                    ApplyControllerVisuals(false, false);
+                    ApplyControllerVisuals(false, false, requestedPaused, false);
                     _statusItem.Text = "控制器未运行（当前由 EC 自动控制）";
                     _notify.Text = "风扇曲线 - 控制器未运行";
-                    _form.SyncControllerState(false, false);
+                    _form.SyncControllerState(false, requestedPaused, false);
                     return;
                 }
 
-                string statusFile = Path.Combine(Program.AppDir, "data", "status.txt");
+                string statusFile = Path.Combine(dataDir, "status.txt");
                 if (!File.Exists(statusFile))
                 {
-                    bool startingPaused = File.Exists(Path.Combine(Program.AppDir, "data", "paused.flag"));
-                    ApplyControllerVisuals(true, startingPaused);
+                    ApplyControllerVisuals(true, requestedPaused, requestedPaused, false);
                     _statusItem.Text = "控制器运行中（等待状态文件）";
                     _notify.Text = "风扇曲线";
-                    _form.SyncControllerState(true, startingPaused);
+                    _form.SyncControllerState(true, requestedPaused, false);
                     return;
                 }
 
@@ -192,9 +230,15 @@ namespace FanTrayUI
                 string gpuDuty = Value(values, "gpu_duty_percent");
                 bool paused = string.Equals(Value(values, "paused"), "True",
                     StringComparison.OrdinalIgnoreCase);
-                ApplyControllerVisuals(true, paused);
-                _form.SyncControllerState(true, paused);
-                if (paused)
+                bool pending = paused != requestedPaused;
+                ApplyControllerVisuals(true, paused, requestedPaused, pending);
+                _form.SyncControllerState(true, requestedPaused, pending);
+                if (pending)
+                {
+                    _statusItem.Text = "正在切换控制器... | CPU " + cpuTemp + "°C | GPU " + gpuTemp + "°C";
+                    _notify.Text = "风扇曲线 - 正在切换控制器...";
+                }
+                else if (paused)
                 {
                     _statusItem.Text = "已暂停（EC自动） | CPU " + cpuTemp + "°C | GPU " + gpuTemp + "°C";
                     _notify.Text = "风扇曲线 - 已暂停（EC自动）";
@@ -212,13 +256,23 @@ namespace FanTrayUI
             }
         }
 
-        private void ApplyControllerVisuals(bool running, bool paused)
+        private void ApplyControllerVisuals(bool running, bool paused, bool requestedPaused, bool pending)
         {
             _controllerRunning = running;
             _controllerPaused = running && paused;
+            _controllerRequestedPaused = requestedPaused;
+            _controllerPending = running && pending;
             _controllerItem.Enabled = running;
-            _controllerItem.Checked = running && !paused;
-            Icon icon = running && !paused ? _trayIcon : _trayIconGray;
+            _controllerItem.Checked = running && !requestedPaused;
+            Icon icon;
+            if (!running)
+                icon = _trayIconGray;
+            else if (pending)
+                icon = _trayIconRed;
+            else if (paused)
+                icon = _trayIconGray;
+            else
+                icon = _trayIcon;
             _notify.Icon = icon;
             _form.Icon = icon;
         }
@@ -232,12 +286,12 @@ namespace FanTrayUI
                 string dataDir = Path.Combine(Program.AppDir, "data");
                 Directory.CreateDirectory(dataDir);
                 string pausePath = Path.Combine(dataDir, "paused.flag");
-                bool targetPaused = !_controllerPaused;
+                bool targetPaused = !File.Exists(pausePath);
                 if (targetPaused)
                     File.WriteAllText(pausePath, "paused");
-                else if (File.Exists(pausePath))
+                else
                     File.Delete(pausePath);
-                ApplyControllerVisuals(true, targetPaused);
+                UpdateStatus();
             }
             catch (Exception ex)
             {
@@ -277,6 +331,8 @@ namespace FanTrayUI
             _trayIcon.Dispose();
             if (!ReferenceEquals(_trayIconGray, _trayIcon))
                 _trayIconGray.Dispose();
+            if (!ReferenceEquals(_trayIconRed, _trayIcon))
+                _trayIconRed.Dispose();
             ExitThread();
         }
     }
@@ -300,6 +356,15 @@ namespace FanTrayUI
         private bool _controllerSyncInitialized;
         private bool _syncedControllerRunning;
         private bool _syncedControllerPaused;
+        private bool _syncedControllerPending;
+
+        public event Action ControllerSwitchChanged;
+
+        public void PrepareForShow()
+        {
+            if (Handle == IntPtr.Zero)
+                return;
+        }
 
         public CurveForm()
         {
@@ -493,6 +558,8 @@ namespace FanTrayUI
                     File.WriteAllText(pausePath, "paused");
                     _statusLabel.Text = "正在暂停控制器，交回 EC 自动控制...";
                 }
+                if (ControllerSwitchChanged != null)
+                    ControllerSwitchChanged();
             }
             catch (Exception ex)
             {
@@ -512,11 +579,12 @@ namespace FanTrayUI
                 : "控制器：关闭（EC自动）";
         }
 
-        public void SyncControllerState(bool running, bool paused)
+        public void SyncControllerState(bool running, bool requestedPaused, bool pending)
         {
             bool changed = !_controllerSyncInitialized ||
                            running != _syncedControllerRunning ||
-                           (running && paused != _syncedControllerPaused);
+                           (running && (requestedPaused != _syncedControllerPaused ||
+                                        pending != _syncedControllerPending));
             _updatingControllerSwitch = true;
             try
             {
@@ -529,8 +597,8 @@ namespace FanTrayUI
                 else
                 {
                     _controllerSwitch.Enabled = true;
-                    _controllerSwitch.Checked = !paused;
-                    _controllerSwitch.Text = paused ? "控制器：关闭（EC自动）" : "控制器：开启";
+                    _controllerSwitch.Checked = !requestedPaused;
+                    _controllerSwitch.Text = requestedPaused ? "控制器：关闭（EC自动）" : "控制器：开启";
                 }
             }
             finally
@@ -538,14 +606,17 @@ namespace FanTrayUI
                 _updatingControllerSwitch = false;
                 _controllerSyncInitialized = true;
                 _syncedControllerRunning = running;
-                _syncedControllerPaused = running && paused;
+                _syncedControllerPaused = running && requestedPaused;
+                _syncedControllerPending = running && pending;
             }
 
             if (changed)
             {
                 if (!running)
                     _statusLabel.Text = "控制器未运行（当前由 EC 自动控制）。";
-                else if (paused)
+                else if (pending)
+                    _statusLabel.Text = "正在切换控制器...";
+                else if (requestedPaused)
                     _statusLabel.Text = "控制器已暂停（EC 自动控制）。";
                 else
                     _statusLabel.Text = "控制器已开启。";

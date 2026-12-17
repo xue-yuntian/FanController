@@ -18,8 +18,9 @@ Fan Controller - quick start
    edit the curves, then click Apply. The controller reloads the config in about
    one second; no restart is required.
 5. Left-click the fan icon to pause or resume fan control. The icon is colored while
-   active and grayscale while paused. The window top switch and the "控制器开关"
-   item in the tray menu do the same thing. The tray menu has no Exit Tray item.
+   active, grayscale while paused, and red while the switch is pending (usually 1–3
+   seconds). The window top switch and the "控制器开关" item in the tray menu do the
+   same thing. The tray menu has no Exit Tray item.
 
 Safety
 ------

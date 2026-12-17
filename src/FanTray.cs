@@ -222,7 +222,7 @@ namespace FanTrayUI
                     return;
                 }
 
-                string text = File.ReadAllText(statusFile);
+                string text = ReadStatusFile(statusFile);
                 Dictionary<string, string> values = ParseStatus(text);
                 string cpuTemp = Value(values, "cpu_temp_c");
                 string cpuDuty = Value(values, "cpu_duty_percent");
@@ -298,6 +298,16 @@ namespace FanTrayUI
                 Program.Log("ToggleControllerFromMenu: " + ex);
                 MessageBox.Show("切换控制器失败：\r\n" + ex.Message, "风扇曲线",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private static string ReadStatusFile(string path)
+        {
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete))
+            using (StreamReader reader = new StreamReader(stream))
+            {
+                return reader.ReadToEnd();
             }
         }
 

@@ -658,7 +658,9 @@ namespace FanTrayUI
             sb.AppendLine("# Curve format: temperature_C = PWM duty percent. 0% allows the fan to stop.");
             sb.AppendLine("# up/down step: maximum PWM duty change per second (percent points/sec).");
             sb.AppendLine("# cpu_force_100 / gpu_force_100 are TEMPERATURE thresholds in C;");
-            sb.AppendLine("# reaching one forces that fan to 100% duty. They are not 100 degrees C.");
+            sb.AppendLine("# the curve's right endpoint is automatically 100% at that temperature,");
+            sb.AppendLine("# interpolating from the previous point. At/above it the target stays 100%.");
+            sb.AppendLine("# They are not 100 degrees C.");
             sb.AppendLine();
             sb.AppendLine("[Cpu]");
             foreach (FanCurvePoint point in _config.Cpu.Points)
@@ -841,7 +843,7 @@ namespace FanTrayUI
             };
 
             Label titleLabel = new Label();
-            titleLabel.Text = title + "（点击曲线添加节点；拖动调整；0% = 允许停转；右端满速温度强制 100%）";
+            titleLabel.Text = title + "（点击曲线添加节点；拖动调整；0% = 允许停转；右端满速温度自动为 100% 端点）";
             titleLabel.Dock = DockStyle.Fill;
             titleLabel.TextAlign = ContentAlignment.MiddleLeft;
             titleLabel.Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
@@ -899,7 +901,7 @@ namespace FanTrayUI
         public void SetXAxisBounds(double min, double max)
         {
             int minTemp = (int)Math.Ceiling(min);
-            int maxTemp = (int)Math.Floor(max);
+            int maxTemp = (int)Math.Floor(max) - 1;
             if (maxTemp < minTemp)
                 maxTemp = minTemp;
             _syncing = true;
@@ -1001,7 +1003,20 @@ namespace FanTrayUI
         {
             return point != null &&
                    point.Temperature >= _xMin - 0.0001 &&
-                   point.Temperature <= _xMax + 0.0001;
+                   point.Temperature < _xMax - 0.0001;
+        }
+
+        private int CountPointsBelowMax()
+        {
+            if (_curve == null)
+                return 0;
+            int count = 0;
+            while (count < _curve.Points.Count &&
+                   _curve.Points[count].Temperature < _xMax - 0.0001)
+            {
+                count++;
+            }
+            return count;
         }
 
         private int FindFirstVisibleIndex()
@@ -1093,13 +1108,21 @@ namespace FanTrayUI
 
                 if (_curve != null && _curve.Points.Count > 0)
                 {
+                    int belowCount = CountPointsBelowMax();
                     List<PointF> line = new List<PointF>();
-                    if (_curve.Points[0].Temperature > _xMin)
-                        line.Add(DataToPixel(_xMin, _curve.Points[0].DutyPercent, plot));
-                    for (int i = 0; i < _curve.Points.Count; i++)
-                        line.Add(DataToPixel(_curve.Points[i].Temperature, _curve.Points[i].DutyPercent, plot));
-                    if (_curve.Points[_curve.Points.Count - 1].Temperature < _xMax)
-                        line.Add(DataToPixel(_xMax, _curve.Points[_curve.Points.Count - 1].DutyPercent, plot));
+                    if (belowCount == 0)
+                    {
+                        line.Add(DataToPixel(_xMin, 100.0, plot));
+                        line.Add(DataToPixel(_xMax, 100.0, plot));
+                    }
+                    else
+                    {
+                        if (_curve.Points[0].Temperature > _xMin)
+                            line.Add(DataToPixel(_xMin, _curve.Points[0].DutyPercent, plot));
+                        for (int i = 0; i < belowCount; i++)
+                            line.Add(DataToPixel(_curve.Points[i].Temperature, _curve.Points[i].DutyPercent, plot));
+                        line.Add(DataToPixel(_xMax, 100.0, plot));
+                    }
 
                     GraphicsState state = g.Save();
                     g.SetClip(plot);
@@ -1107,16 +1130,16 @@ namespace FanTrayUI
                         g.DrawLines(curvePen, line.ToArray());
                     g.Restore(state);
 
-                    double dutyAtMax = EvaluateCurve(_xMax);
-                    if (dutyAtMax < 99.5)
+                    // The right endpoint is an automatic fixed 100% point.
+                    PointF endpoint = DataToPixel(_xMax, 100.0, plot);
+                    using (SolidBrush autoFill = new SolidBrush(Color.FromArgb(210, 120, 0)))
+                    using (Pen autoBorder = new Pen(Color.White, 1.5f))
                     {
-                        using (Pen forcePen = new Pen(Color.FromArgb(210, 120, 0), 1.5f))
-                        {
-                            forcePen.DashStyle = DashStyle.Dash;
-                            forcePen.DashPattern = new float[] { 4f, 3f };
-                            g.DrawLine(forcePen, DataToPixel(_xMax, dutyAtMax, plot),
-                                DataToPixel(_xMax, 100.0, plot));
-                        }
+                        float radius = 4.5f;
+                        g.FillEllipse(autoFill, endpoint.X - radius, endpoint.Y - radius,
+                            radius * 2, radius * 2);
+                        g.DrawEllipse(autoBorder, endpoint.X - radius, endpoint.Y - radius,
+                            radius * 2, radius * 2);
                     }
 
                     for (int i = 0; i < _curve.Points.Count; i++)
@@ -1165,24 +1188,36 @@ namespace FanTrayUI
         {
             if (_curve == null || _curve.Points.Count == 0)
                 return 0;
+            if (temperature >= _xMax - 0.0001)
+                return 100.0;
+
+            int belowCount = CountPointsBelowMax();
+            if (belowCount == 0)
+                return 100.0;
+
             List<FanCurvePoint> points = _curve.Points;
             if (temperature <= points[0].Temperature)
                 return points[0].DutyPercent;
-            if (temperature >= points[points.Count - 1].Temperature)
-                return points[points.Count - 1].DutyPercent;
-            for (int i = 0; i < points.Count - 1; i++)
+
+            for (int i = 0; i < belowCount; i++)
             {
-                if (temperature <= points[i + 1].Temperature)
+                double nextTemp = i + 1 < belowCount
+                    ? points[i + 1].Temperature
+                    : _xMax;
+                double nextDuty = i + 1 < belowCount
+                    ? points[i + 1].DutyPercent
+                    : 100.0;
+                if (temperature <= nextTemp)
                 {
-                    double span = points[i + 1].Temperature - points[i].Temperature;
+                    double span = nextTemp - points[i].Temperature;
                     if (span <= 0.0001)
                         return points[i].DutyPercent;
                     double ratio = (temperature - points[i].Temperature) / span;
                     return points[i].DutyPercent +
-                           ratio * (points[i + 1].DutyPercent - points[i].DutyPercent);
+                           ratio * (nextDuty - points[i].DutyPercent);
                 }
             }
-            return points[points.Count - 1].DutyPercent;
+            return 100.0;
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
@@ -1251,7 +1286,7 @@ namespace FanTrayUI
             if (_curve == null || _selected < 0 || _selected >= _curve.Points.Count)
                 return false;
             int boundMin = (int)Math.Ceiling(_xMin);
-            int boundMax = (int)Math.Floor(_xMax);
+            int boundMax = (int)Math.Floor(_xMax) - 1;
             int minTemp = _selected == 0
                 ? boundMin
                 : (int)Math.Ceiling(_curve.Points[_selected - 1].Temperature) + 1;
@@ -1326,7 +1361,7 @@ namespace FanTrayUI
                 return false;
 
             int minTemp = (int)Math.Ceiling(_xMin);
-            int maxTemp = (int)Math.Floor(_xMax);
+            int maxTemp = (int)Math.Floor(_xMax) - 1;
             int newTemp = (int)Math.Round(rawTemp);
             if (newTemp < minTemp) newTemp = minTemp;
             if (newTemp > maxTemp) newTemp = maxTemp;

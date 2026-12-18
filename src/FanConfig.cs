@@ -61,6 +61,74 @@ namespace GpuFanController
                 duty = 100;
             return duty;
         }
+
+        public int GetDuty(double temperature, int minPercent, double force100Temp)
+        {
+            if (Points.Count == 0)
+                return 100;
+
+            int duty;
+            if (temperature >= force100Temp - 0.0001)
+            {
+                duty = 100;
+            }
+            else
+            {
+                // The right endpoint is an implicit (force100Temp, 100) point.
+                // Ignore stored points at or beyond it so the last segment
+                // interpolates smoothly into 100% instead of jumping there.
+                int belowCount = 0;
+                while (belowCount < Points.Count &&
+                       Points[belowCount].Temperature < force100Temp - 0.0001)
+                {
+                    belowCount++;
+                }
+
+                if (belowCount == 0)
+                {
+                    duty = 100;
+                }
+                else if (temperature <= Points[0].Temperature)
+                {
+                    duty = Points[0].DutyPercent;
+                }
+                else
+                {
+                    duty = 100;
+                    for (int i = 0; i < belowCount; i++)
+                    {
+                        double nextTemp;
+                        int nextDuty;
+                        if (i + 1 < belowCount)
+                        {
+                            nextTemp = Points[i + 1].Temperature;
+                            nextDuty = Points[i + 1].DutyPercent;
+                        }
+                        else
+                        {
+                            nextTemp = force100Temp;
+                            nextDuty = 100;
+                        }
+
+                        if (temperature <= nextTemp)
+                        {
+                            double span = nextTemp - Points[i].Temperature;
+                            double ratio = span <= 0 ? 0 : (temperature - Points[i].Temperature) / span;
+                            duty = (int)Math.Round(Points[i].DutyPercent +
+                                                   ratio * (nextDuty - Points[i].DutyPercent),
+                                MidpointRounding.AwayFromZero);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (duty < minPercent)
+                duty = minPercent;
+            if (duty > 100)
+                duty = 100;
+            return duty;
+        }
     }
 
     internal sealed class FanControlConfig

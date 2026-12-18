@@ -355,7 +355,7 @@ namespace GpuFanController
         {
             if (temp >= forceTemp)
                 return 100;
-            return Clamp(curve.GetDuty(temp, minPercent), minPercent, 100);
+            return Clamp(curve.GetDuty(temp, minPercent, forceTemp), minPercent, 100);
         }
 
         private static int StepDuty(int current, int target, int maxUpPerSecond, int maxDownPerSecond,
@@ -1139,10 +1139,12 @@ namespace GpuFanController
                             {
                                 targetCpu = cpuTemp >= config.CpuForce100Temp
                                     ? 100
-                                    : config.Cpu.GetDuty(cpuTemp, config.MinPercent);
+                                    : config.Cpu.GetDuty(cpuTemp, config.MinPercent,
+                                        config.CpuForce100Temp);
                                 targetGpu = gpuTemp >= config.GpuForce100Temp
                                     ? 100
-                                    : config.Gpu.GetDuty(gpuTemp, config.MinPercent);
+                                    : config.Gpu.GetDuty(gpuTemp, config.MinPercent,
+                                        config.GpuForce100Temp);
                             }
 
                             if (emergency)
@@ -1152,10 +1154,12 @@ namespace GpuFanController
                             }
 
                             bool immediateBoth = sensorFault || emergency;
-                            bool immediateCpuUp = immediateBoth ||
-                                                  (cpuOk && cpuTemp >= config.CpuForce100Temp);
-                            bool immediateGpuUp = immediateBoth ||
-                                                  (gpuOk && gpuTemp >= config.GpuForce100Temp);
+                            // The right endpoint is now an ordinary 100% curve point,
+                            // so reaching the full-speed temperature uses the configured
+                            // up-rate instead of jumping there. Sensor failures and the
+                            // CPU stall emergency still bypass the rate limit.
+                            bool immediateCpuUp = immediateBoth;
+                            bool immediateGpuUp = immediateBoth;
                             currentCpuPercent = StepDuty(currentCpuPercent, targetCpu,
                                 config.UpStepPercent, config.DownStepPercent, immediateCpuUp);
                             currentGpuPercent = StepDuty(currentGpuPercent, targetGpu,

@@ -49,7 +49,7 @@ The program does **not** redistribute `AsusWinIO64.dll` or any ASUS binaries. It
 - Tray controller switch: left-click the tray icon to pause/resume curve control without UAC. The icon is colored while active, grayscale while paused, and red while a switch request is pending.
 - Headless SYSTEM controller with a watchdog process and fail-safe behavior.
 - Controller starts at boot; tray editor starts at login.
-- Safety overrides at configurable full-speed temperatures, sensor failure, and CPU fan stall detection.
+- Sensor-failure and CPU-fan-stall safety overrides, plus configurable full-speed curve endpoints at 100%.
 - No installer framework, no external .NET libraries, no telemetry.
 
 ## Build
@@ -113,16 +113,16 @@ Logs are written under `data/`: `install-log.txt`, `controller.log`, `watchdog.l
 
 The horizontal axis starts at **30°C** and ends at the current fan's **full-speed temperature** (the CPU or GPU value in the safety row).
 
-- Changing the full-speed temperature updates the chart range immediately; the new value is written when you click Apply.
-- Curve points below 30°C or above the full-speed temperature remain in `fan-curves.ini`, but they are not drawn and cannot be dragged. Raise the full-speed temperature to bring a hidden point back into view.
-- The dashed orange line at the right edge shows the safety jump to 100% duty when the full-speed temperature is reached. It is not part of the editable curve.
-- The temperature input box is limited to 30°C through the full-speed temperature.
+- Changing the full-speed temperature updates the chart range immediately and moves the automatic right endpoint; the new value is written when you click Apply.
+- The right end is an automatic fixed **100% endpoint** at the full-speed temperature. The curve interpolates from the last stored point below that temperature to this endpoint, so there is no vertical jump. At/above the full-speed temperature the target remains 100%.
+- Curve points below 30°C or at/above the full-speed temperature remain in `fan-curves.ini`, but they are not drawn and cannot be dragged. Raise or lower the full-speed temperature to bring a hidden point back into view.
+- The orange endpoint is automatic and cannot be dragged or deleted. The editable point temperature range is 30°C through one degree below the full-speed temperature.
 
 ### "Full-speed temperature" terminology
 
 `cpu_force_100` and `gpu_force_100` are **temperature thresholds in °C**, not "100 degrees C".
 
-For example, `gpu_force_100=84` means: when the GPU reaches 84°C, the GPU fan is forced to **100% duty**. The UI labels these fields as "满速温度" (full-speed temperature).
+They are also the curve's automatic right endpoint: `gpu_force_100=84` puts a fixed 100% point at 84°C, and the GPU curve interpolates into it. At or above 84°C the target remains 100%. The UI labels these fields as "满速温度" (full-speed temperature).
 
 ## Configuration
 
@@ -165,7 +165,7 @@ gpu_force_100=84
 - `min_percent` (0–100): minimum PWM duty. `0` allows the corresponding fan to stop.
 - `up_step_percent` (1–100): maximum duty increase per second, in percentage points. Default `10`.
 - `down_step_percent` (1–100): maximum duty decrease per second. Default `2`.
-- `cpu_force_100`, `gpu_force_100` (60–110): temperature thresholds at which that fan is forced to 100% duty. They are temperatures, not 100°C settings.
+- `cpu_force_100`, `gpu_force_100` (60–110): temperature of each curve's automatic 100% right endpoint. The curve interpolates into it, and the target remains 100% at/above it. They are temperatures, not 100°C settings.
 - The controller hot-reloads `fan-curves.ini` when its timestamp changes. Invalid files are rejected and the current curves remain active.
 - The tray editor validates the file with the same parser before writing it.
 
@@ -182,11 +182,11 @@ gpu_force_100=84
 
 ### Control loop and safety behavior
 
-The controller runs a roughly one-second control loop. Target duties come from the curves and safety rules. For normal temperature changes, upward and downward duty changes are rate-limited; safety overrides are applied immediately.
+The controller runs a roughly one-second control loop. Target duties come from the curves and safety rules. For normal temperature changes, upward and downward duty changes are rate-limited, including the climb into the automatic 100% right endpoint. Sensor-failure and CPU-fan-stall overrides are applied immediately.
 
 - CPU fan stall guard: if commanded duty is at least 20%, CPU temperature is above 45°C, and the CPU fan reads below 300 RPM for three consecutive samples (about 15 seconds), both fans are forced to 100%.
 - Sensor failure: if CPU or GPU temperature readings fail three times, both fans are forced to 100%.
-- Full-speed thresholds: reaching `cpu_force_100` or `gpu_force_100` immediately forces that fan to 100%, bypassing the upward rate limit.
+- Full-speed endpoints: the curve's right endpoint is automatically 100% at `cpu_force_100` or `gpu_force_100`. The target reaches 100% along the curve and respects the normal upward rate limit; there is no extra jump at the threshold.
 - Emergency/watchdog: an abnormal controller exit triggers 100% on both fans; a clean exit returns EC automatic control.
 - CPU fan tach can briefly read 0 for a few seconds while manual mode is first entered. If it recovers, this is expected; if it remains low, the stall guard and watchdog take over.
 

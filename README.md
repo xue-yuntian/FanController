@@ -184,7 +184,7 @@ gpu_force_100=84
 
 The controller runs a roughly one-second control loop. Target duties come from the curves and safety rules. For normal temperature changes, upward and downward duty changes are rate-limited, including the climb into the automatic 100% right endpoint. Sensor-failure and CPU-fan-stall overrides are applied immediately.
 
-- CPU fan stall guard: if commanded duty is at least 20%, CPU temperature is above 45°C, and the CPU fan reads below 300 RPM for three consecutive samples (about 15 seconds), both fans are forced to 100%.
+- CPU fan stall guard: if commanded duty is at least 20%, CPU temperature is above 45°C, and the CPU fan reads below 300 RPM for three consecutive samples (about 15 seconds), both fans are forced to 100%. The emergency override clears automatically after the CPU tach reports at least 300 RPM for three consecutive samples. No stall check runs during the 20-second grace period after startup, resume from sleep, or manual-mode re-entry.
 - Sensor failure: if CPU or GPU temperature readings fail three times, both fans are forced to 100%.
 - Full-speed endpoints: the curve's right endpoint is automatically 100% at `cpu_force_100` or `gpu_force_100`. The target reaches 100% along the curve and respects the normal upward rate limit; there is no extra jump at the threshold.
 - Emergency/watchdog: an abnormal controller exit triggers 100% on both fans; a clean exit returns EC automatic control.
@@ -195,7 +195,7 @@ The controller runs a roughly one-second control loop. Target duties come from t
 - Only tested on the ASUS TUF FX608LM. Other ASUS models are untested. **Other brands are not supported.**
 - The controller assumes two fans and fan 0 = CPU / fan 1 = GPU.
 - Do not run MyASUS fan diagnostics or Armoury Crate manual fan modes while the controller is active; they can conflict with EC manual mode. Armoury Crate performance modes may remain in use, but they change CPU/GPU power and therefore temperatures.
-- Sleep/resume can reset the EC manual mode. If curves stop responding after resume, click the Controller switch off and on, or stop and restart the controller (or use `Restore` and `Start`).
+- Sleep/resume can reset the EC manual mode. The controller detects a long pause in its loop and re-enters manual mode after resume, with a 20-second stall-guard grace period. If curves still do not respond, click the Controller switch off and on, or stop and restart the controller (or use `Restore` and `Start`).
 - If both the controller and watchdog are forcibly terminated, the fans may remain at their last duty or in manual mode. Run `Restore-GpuFanAuto.cmd` or reboot.
 - The tray editor is Chinese-only at v1.0.0.
 - The folder must not be moved after installation; re-run the installer if you move it.

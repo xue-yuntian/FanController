@@ -1007,6 +1007,9 @@ namespace GpuFanController
                     int gpuFanRpm = gpuFanStart;
                     int currentCpuPercent = cpuPercent;
                     int currentGpuPercent = gpuPercent;
+                    DateTime lastLoopUtc = DateTime.UtcNow;
+                    DateTime cpuStallIgnoreUntil = DateTime.UtcNow.AddSeconds(20);
+                    int cpuFanRecoveryCount = 0;
 
                     while (!_stopRequested)
                     {
@@ -1015,6 +1018,10 @@ namespace GpuFanController
                             Say("Stop flag detected.");
                             break;
                         }
+
+                        DateTime loopStartedUtc = DateTime.UtcNow;
+                        bool resumedFromSleep = (loopStartedUtc - lastLoopUtc).TotalSeconds > 15.0;
+                        lastLoopUtc = loopStartedUtc;
 
                         DateTime currentConfigStamp = GetConfigFileStamp();
                         if (currentConfigStamp != configStamp)
@@ -1072,6 +1079,7 @@ namespace GpuFanController
                         }
 
                         bool pauseRequested = File.Exists(PauseFlagPath);
+                        bool controlReenabledThisLoop = false;
                         if (pauseRequested != paused)
                         {
                             if (pauseRequested)
@@ -1081,6 +1089,7 @@ namespace GpuFanController
                                 currentCpuPercent = 0;
                                 currentGpuPercent = 0;
                                 cpuFanLowCount = 0;
+                                cpuFanRecoveryCount = 0;
                                 emergency = false;
                                 paused = true;
                                 WriteLog("Controller paused; both fans returned to EC automatic control.", ControllerLogPath);
@@ -1107,10 +1116,44 @@ namespace GpuFanController
                                 }
                                 ApplyFanDuties(currentCpuPercent, currentGpuPercent);
                                 cpuFanLowCount = 0;
+                                cpuFanRecoveryCount = 0;
+                                cpuFailCount = 0;
+                                gpuFailCount = 0;
+                                cpuStallIgnoreUntil = DateTime.UtcNow.AddSeconds(20);
                                 emergency = false;
                                 paused = false;
+                                controlReenabledThisLoop = true;
                                 WriteLog("Controller resumed; fan curves re-enabled.", ControllerLogPath);
                             }
+                        }
+
+                        if (resumedFromSleep && !paused && !controlReenabledThisLoop)
+                        {
+                            // Sleep/resume can leave the EC in automatic mode. Re-enter
+                            // manual mode before the CPU tach can be mistaken for a stall.
+                            WriteLog("Resume detected; re-entering manual fan control.", ControllerLogPath);
+                            _fansControlled = true;
+                            _fanAutoRestored = false;
+                            EnableManualMode();
+                            Thread.Sleep(1000);
+                            if (fixedPercent >= 0)
+                            {
+                                currentCpuPercent = fixedPercent;
+                                currentGpuPercent = fixedPercent;
+                            }
+                            else
+                            {
+                                currentCpuPercent = GetInitialDuty(config.Cpu, cpuTemp,
+                                    config.CpuForce100Temp, config.MinPercent);
+                                currentGpuPercent = GetInitialDuty(config.Gpu, gpuTemp,
+                                    config.GpuForce100Temp, config.MinPercent);
+                            }
+                            ApplyFanDuties(currentCpuPercent, currentGpuPercent);
+                            cpuFanLowCount = 0;
+                            cpuFanRecoveryCount = 0;
+                            cpuFailCount = 0;
+                            gpuFailCount = 0;
+                            cpuStallIgnoreUntil = DateTime.UtcNow.AddSeconds(20);
                         }
 
                         bool sensorFault = gpuFailCount >= 3 || cpuFailCount >= 3;
@@ -1183,24 +1226,53 @@ namespace GpuFanController
 
                             if (!paused)
                             {
-                                if (cpuOk && cpuTemp > 45 && currentCpuPercent >= 20 && cpuFanRpm < 300)
-                                    cpuFanLowCount++;
-                                else
-                                    cpuFanLowCount = 0;
-
-                                if (cpuFanLowCount >= 3 && !emergency)
+                                if (emergency)
                                 {
-                                    emergency = true;
-                                    WriteLog("CPU fan RPM did not respond to the commanded duty; forcing both fans to 100%.",
-                                        ControllerLogPath);
-                                    ForceBothFans100();
-                                    currentCpuPercent = 100;
-                                    currentGpuPercent = 100;
+                                    cpuFanLowCount = 0;
+                                    if (cpuOk && cpuFanRpm >= 300)
+                                    {
+                                        cpuFanRecoveryCount++;
+                                        if (cpuFanRecoveryCount >= 3)
+                                        {
+                                            emergency = false;
+                                            cpuFanRecoveryCount = 0;
+                                            WriteLog("CPU fan RPM recovered; clearing emergency fan override.",
+                                                ControllerLogPath);
+                                        }
+                                    }
+                                    else
+                                    {
+                                        cpuFanRecoveryCount = 0;
+                                    }
+                                }
+                                else if (DateTime.UtcNow < cpuStallIgnoreUntil)
+                                {
+                                    cpuFanLowCount = 0;
+                                    cpuFanRecoveryCount = 0;
+                                }
+                                else
+                                {
+                                    cpuFanRecoveryCount = 0;
+                                    if (cpuOk && cpuTemp > 45 && currentCpuPercent >= 20 && cpuFanRpm < 300)
+                                        cpuFanLowCount++;
+                                    else
+                                        cpuFanLowCount = 0;
+
+                                    if (cpuFanLowCount >= 3)
+                                    {
+                                        emergency = true;
+                                        WriteLog("CPU fan RPM did not respond to the commanded duty; forcing both fans to 100%.",
+                                            ControllerLogPath);
+                                        ForceBothFans100();
+                                        currentCpuPercent = 100;
+                                        currentGpuPercent = 100;
+                                    }
                                 }
                             }
                             else
                             {
                                 cpuFanLowCount = 0;
+                                cpuFanRecoveryCount = 0;
                             }
 
                             WriteCsv(cpuTemp, gpuTemp, currentCpuPercent, currentGpuPercent, cpuFanRpm, gpuFanRpm,
